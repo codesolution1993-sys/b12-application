@@ -54,6 +54,7 @@ def main():
     headers = {
         "Content-Type": "application/json; charset=utf-8",
         "X-Signature-256": f"sha256={signature}",
+        "Referer": "https://b12.io",
     }
 
     try:
