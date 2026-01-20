@@ -1,20 +1,31 @@
-name: Submit Job Application
-on: [push, workflow_dispatch]
+name: Submit Application
+
+on:
+  workflow_dispatch:  # Allows manual triggering
+  push:
+    branches:
+      - main           # or your submission branch
 
 jobs:
   submit:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.11"
 
-      - name: Install Dependencies
+      - name: Install Python dependencies
         run: pip install requests
 
-      - name: Run Submission Script
+      - name: Submit to B12
+        env:
+          NAME: "Rijyel Sevilleno"            # <-- replace with your name or make secret
+          EMAIL: "rijyelsevillno1224@gmail.com"     # <-- replace with your email or make secret
+          RESUME_LINK: "https://github.com/codesolution1993-sys/b12-application/blob/main/Senior%20Software%20Engineer%20-%20Rijyel%20Sevilleno.pdf"
+          REPOSITORY_LINK: "https://github.com/codesolution1993-sys/b12-application"
+          ACTION_RUN_LINK: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          B12_SIGNING_SECRET: "hello-there-from-b12"
         run: python apply.py
