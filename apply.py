@@ -1,48 +1,82 @@
 import os
+import sys
 import json
 import hmac
 import hashlib
 import requests
 from datetime import datetime, timezone
 
+# Required environment variables:
+# NAME: Applicant's name
+# EMAIL: Applicant's email
+# RESUME_LINK: Link to resume (PDF, HTML, LinkedIn, etc.)
+# REPOSITORY_LINK: Link to repository being submitted
+# ACTION_RUN_LINK: Link to this GitHub Actions or CI run
+
+# Signing secret
+SIGNING_SECRET = os.environ.get("B12_SIGNING_SECRET", "hello-there-from-b12")
+POST_URL = "https://b12.io/apply/submission"
+
+def get_env(var):
+    val = os.environ.get(var)
+    if not val:
+        print(f"Environment variable '{var}' is required", file=sys.stderr)
+        sys.exit(1)
+    return val
+
 def main():
-    # 1. Gather dynamic environment variables from 
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
-    repo_url = f"{os.getenv('GITHUB_SERVER_URL')}/{os.getenv('GITHUB_REPOSITORY')}"
-    run_id = os.getenv('GITHUB_RUN_ID')
-    
-    # 2. Define the payload
-    payload = {
-        "timestamp": datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace("+00:00", "Z"),
-        "name": "Your Name",
-        "email": "your-email@example.com",
-        "resume_link": "https://your-resume-link.com",
-        "repository_link": repo_url,
-        "action_run_link": f"{repo_url}/actions/runs/{run_id}"
+    data = {
+        "timestamp": timestamp,
+        "name": get_env("NAME"),
+        "email": get_env("EMAIL"),
+        "resume_link": get_env("RESUME_LINK"),
+        "repository_link": get_env("REPOSITORY_LINK"),
+        "action_run_link": get_env("ACTION_RUN_LINK"),
     }
 
-    # 3. Canonicalize JSON: Sort keys alphabetically and remove whitespace
-    # separators=(',', ':') removes the default space after commas and colons
-    json_bytes = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    # Compact, sorted JSON, UTF-8 encoded
+    json_body = json.dumps(
+        data,
+        separators=(",", ":"),
+        sort_keys=True,
+        ensure_ascii=False,
+    ).encode('utf-8')
 
-    # 4. Generate HMAC-SHA256 Signature
-    secret = "hello-there-from-b12"
-    signature = hmac.new(secret.encode('utf-8'), json_bytes, hashlib.sha256).hexdigest()
+    # Create the HMAC-SHA256 signature
+    signature = hmac.new(
+        SIGNING_SECRET.encode('utf-8'),
+        json_body,
+        hashlib.sha256
+    ).hexdigest()
 
-    # 5. Submit the POST request
     headers = {
-        "Content-Type": "application/json",
-        "X-Signature-256": f"sha256={signature}"
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Signature-256": f"sha256={signature}",
     }
-    
-    response = requests.post("https://b12.io", data=json_bytes, headers=headers)
 
-    # 6. Output the receipt for your submission
+    try:
+        response = requests.post(POST_URL, headers=headers, data=json_body, timeout=10)
+    except Exception as exc:
+        print(f"Error posting to B12: {exc}", file=sys.stderr)
+        sys.exit(1)
+
     if response.status_code == 200:
-        print(f"Submission Successful! Receipt: {response.json().get('receipt')}")
+        try:
+            resp_json = response.json()
+        except Exception:
+            print(f"Failed to parse JSON response: {response.text}", file=sys.stderr)
+            sys.exit(1)
+        if resp_json.get("success") and resp_json.get("receipt"):
+            print(resp_json["receipt"])
+            sys.exit(0)
+        else:
+            print(f"POST succeeded but no receipt.\nResponse: {response.text}", file=sys.stderr)
+            sys.exit(1)
     else:
-        print(f"Failed: {response.status_code} - {response.text}")
-        exit(1)
+        print(f"POST failed ({response.status_code}): {response.text}", file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
